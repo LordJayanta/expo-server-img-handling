@@ -1,3 +1,4 @@
+import "dotenv/config";
 import express from "express";
 import cors from "cors";
 import apiRouter from "./router/remove-bg.router.js";
@@ -9,6 +10,7 @@ app.use(express.json());
 app.use(cors());
 app.use('/', express.static('public'));
 app.use('/api', apiRouter);
+
 
 app.get("/", (req, res) => {
     res.send("Hello server!");
