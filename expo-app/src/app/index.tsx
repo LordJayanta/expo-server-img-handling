@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { Text, View, StyleSheet, ActivityIndicator, TouchableOpacity } from "react-native";
+import { Text, View, StyleSheet, ActivityIndicator, TouchableOpacity, Alert, Platform } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Image } from 'expo-image';
+import * as ImagePicker from 'expo-image-picker';
+import { File } from "expo-file-system";
 
 // ⚠️ UPDATE WITH YOUR COMPUTER'S LOCAL LAN IP
-const SERVER_IP = '192.168.1.50';
+const SERVER_IP = '10.179.199.35';
 const API_BASE_URL = `http://${SERVER_IP}:3000/api`;
 
 export default function Index() {
@@ -15,6 +17,103 @@ export default function Index() {
 
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
   const [hasUnsavedChange, setHasUnsavedChange] = useState<boolean>(false);
+
+  // 1. Import Photo from Gallery
+  const pickImage = async () => {
+    let result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.8,
+    });
+
+    if (!result.canceled) {
+      const selected = result.assets[0].uri;
+
+      setOriginalUri(selected);
+      setCurrentUri(selected);
+      setPreviewUri(selected);
+
+      setHasUnsavedChange(false);
+    }
+  }
+
+
+  // 2. Core Processing Handler (Grayscale or Remove BG)
+  const applyTool = async (endpoint: 'grayscale' | 'remove-bg') => {
+    if (!currentUri) return;
+
+    setIsProcessing(true);
+
+    // ⚠️ Handle Grayscale
+    if (endpoint === 'grayscale') {
+      Alert.alert(
+        'Grayscale',
+        `⚙️ Not Support: ${endpoint}...`
+      )
+      console.log(`⚙️ Not Support: ${endpoint}...`);
+      return
+    }
+
+    // Handle Remove BG
+    try {
+
+      const formData = new FormData();
+      formData.append('photo', new File(currentUri) as any);
+
+      console.log(`Sending request to /${endpoint}... (URI: ${currentUri.substring(0, 30)}...)`);
+
+      const response = await fetch(`${API_BASE_URL}/${endpoint}`, {
+        method: 'POST',
+        body: formData,
+        headers: {
+          'Accept': 'application/json',
+        },
+      });
+
+      // Check if response is JSON before parsing
+      const contentType = response.headers.get("content-type");
+      if (contentType && contentType.indexOf("application/json") !== -1) {
+        const data = await response.json();
+        if (response.ok && data.success) {
+          setPreviewUri(data.imageUri);
+          setHasUnsavedChange(true);
+        } else {
+          Alert.alert('Processing Failed', data.error || 'Server error');
+        }
+      } else {
+        const textError = await response.text();
+        console.error('Non-JSON Response:', textError);
+        Alert.alert('Server Error', 'The server returned an unexpected response.');
+      }
+
+    } catch (error) {
+      console.error('Fetch Error:', error);
+      Alert.alert('Network Error', 'Could not reach processing server.');
+    } finally {
+      setIsProcessing(false);
+    }
+  }
+
+  // 3. User Clicks "Apply" (Confirm Changes)
+  const handleApply = () => {
+    if (previewUri) {
+      setCurrentUri(previewUri);
+      setHasUnsavedChange(false);
+    }
+  }
+
+  // 4. User Clicks "Cancel" (Discard Temporary Edit)
+  const handleCancel = () => {
+    setPreviewUri(currentUri);
+    setHasUnsavedChange(false);
+  }
+
+
+  // 5. Reset to Original Photo
+  const handleResetTOOriginal = () => {
+    setCurrentUri(originalUri);
+    setPreviewUri(originalUri);
+    setHasUnsavedChange(false);
+  }
 
   return (
     <SafeAreaView style={styles.container}>
@@ -52,10 +151,16 @@ export default function Index() {
         hasUnsavedChange &&
         (
           <View style={styles.actionRow}>
-            <TouchableOpacity style={[styles.actionBtn, styles.cancelBtn]}>
+            <TouchableOpacity
+              style={[styles.actionBtn, styles.cancelBtn]}
+              onPress={handleCancel}
+            >
               <Text style={styles.btnText}>✕ Cancel</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={[styles.actionBtn, styles.applyBtn]}>
+            <TouchableOpacity
+              style={[styles.actionBtn, styles.applyBtn]}
+              onPress={handleApply}
+            >
               <Text style={styles.btnText}>✓ Apply Change</Text>
             </TouchableOpacity>
           </View>
@@ -68,7 +173,7 @@ export default function Index() {
         {
           !originalUri
             ? (
-              <TouchableOpacity style={styles.primaryButton} >
+              <TouchableOpacity style={styles.primaryButton} onPress={pickImage}>
                 <Text style={styles.primaryButtonText}>Select Photo</Text>
               </TouchableOpacity>
             )
@@ -77,7 +182,7 @@ export default function Index() {
                 <View style={styles.toolsRow}>
                   <TouchableOpacity
                     style={[styles.toolBtn, isProcessing && styles.disabledBtn]}
-                    // onPress={() => applyTool('grayscale')}
+                    onPress={() => applyTool('grayscale')}
                     disabled={isProcessing || hasUnsavedChange}
                   >
                     <Text style={styles.toolBtnText}>☯ Black & White</Text>
@@ -85,7 +190,7 @@ export default function Index() {
 
                   <TouchableOpacity
                     style={[styles.toolBtn, isProcessing && styles.disabledBtn]}
-                    // onPress={() => applyTool('remove-bg')}
+                    onPress={() => applyTool('remove-bg')}
                     disabled={isProcessing || hasUnsavedChange}
                   >
                     <Text style={styles.toolBtnText}>✂️ Remove BG</Text>
@@ -94,12 +199,12 @@ export default function Index() {
 
                 <View style={styles.secondaryRow}>
                   <TouchableOpacity
-                  // onPress={pickImage}
+                    onPress={pickImage}
                   >
                     <Text style={styles.linkText}>Change Photo</Text>
                   </TouchableOpacity>
                   <TouchableOpacity
-                  // onPress={handleResetAll}
+                    onPress={handleResetTOOriginal}
                   >
                     <Text style={[styles.linkText, { color: 'red' }]}>Reset to Original</Text>
                   </TouchableOpacity>
